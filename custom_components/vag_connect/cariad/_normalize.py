@@ -95,7 +95,7 @@ def derive_drivetrain(
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Range headline priority
-# ─────────────────────────────────────────────────────────────────────────────
+# ───────────────────────────────────────────────
 
 
 def derive_range_headline(
@@ -129,9 +129,9 @@ def derive_range_headline(
     return None
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────
 # Cariad-BFF status-shape walker
-# ─────────────────────────────────────────────────────────────────────────────
+# ────────────────────────────────────────────────────
 
 
 def first_status_value(node: Any, default: Any = None) -> Any:
@@ -146,23 +146,41 @@ def first_status_value(node: Any, default: Any = None) -> Any:
     ``door.get("status", [{}])[0].get("value")`` pattern. This
     helper centralises it + tolerates the 4 backend-bug shapes
     observed in the wild (None, empty list, non-dict element,
-    missing "value" key).
+    missing "value" key). Fixes v1.25.1: Finds latest entry by 'ts'
+    and filters 'unsupported'/'invalid' values which previously
+    caused stale/inverted 'Open' binary_sensor states.
     """
     if not isinstance(node, dict):
         return default
     status = node.get("status")
     if not isinstance(status, list) or not status:
         return default
-    first = status[0]
-    if not isinstance(first, dict):
+
+    # Use latest status if multiple exist (fixes stale data at index 0)
+    best = status[0]
+    if len(status) > 1:
+        try:
+            for item in status:
+                if isinstance(item, dict) and str(item.get("ts") or "") > str(best.get("ts") or ""):
+                    best = item
+        except (TypeError, ValueError, AttributeError): # pylint: disable=broad-except
+            pass
+
+    if not isinstance(best, dict):
         return default
-    val = first.get("value")
+
+    val = best.get("value")
+    # Normalize API error states to default (None) to avoid false-positive 'Open' states
+    if isinstance(val, str):
+        upper_val = val.upper()
+        if upper_val in {"UNSUPPORTED", "INVALID", "NOT_SUPPORTED", "UNKNOWN"}:
+            return default
     return val if val is not None else default
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+# ────────────────────────────────────────────────
 # Software-update enum tolerance (myskoda PR #565 backport)
-# ─────────────────────────────────────────────────────────────────────────────
+# ────────────────────────────────────────────────
 
 
 # Known software-update status values across all VAG brands.
